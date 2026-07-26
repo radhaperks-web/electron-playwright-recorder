@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="X-UA-Compatible" content="IE=edge" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Electron Playwright Recorder</title>
+    <style>
+      body {
+        font-family: Arial, sans-serif;
+        margin: 0;
+        padding: 24px;
+        background: #111827;
+        color: #f9fafb;
+      }
+      .card {
+        max-width: 1180px;
+        margin: 0 auto;
+        background: #1f2937;
+        border-radius: 12px;
+        padding: 24px;
+        box-shadow: 0 10px 30px rgba(0,0,0,0.25);
+      }
+      input {
+        width: 100%;
+        padding: 10px;
+        border-radius: 8px;
+        border: 1px solid #4b5563;
+        margin-bottom: 12px;
+        background: #111827;
+        color: white;
+      }
+      button {
+        padding: 10px 16px;
+        border: none;
+        border-radius: 8px;
+        cursor: pointer;
+        margin-right: 8px;
+      }
+      .primary { background: #2563eb; color: white; }
+      .secondary { background: #374151; color: white; }
+      .preview-mode-row {
+        display: flex;
+        align-items: center;
+        gap: 16px;
+        flex-wrap: wrap;
+        margin-top: 10px;
+      }
+      .preview-mode-row label {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 14px;
+        color: #e5e7eb;
+      }
+      .table-scroller {
+        display: block;
+        overflow: visible;
+        margin-top: 12px;
+        border: 1px solid rgba(148, 163, 184, 0.25);
+        border-radius: 10px;
+        width: 100%;
+      }
+      .table-scroller table {
+        width: 100%;
+        table-layout: fixed;
+        border-collapse: collapse;
+        font-size: 13px;
+      }
+      th, td {
+        padding: 8px;
+        white-space: normal;
+        overflow-wrap: anywhere;
+        text-align: left;
+        vertical-align: top;
+      }
+      th:nth-child(1), td:nth-child(1), th:nth-child(11), td:nth-child(11) { width: 42px; }
+      th:nth-child(2), td:nth-child(2) { width: 12%; }
+      th:nth-child(3), td:nth-child(3), th:nth-child(8), td:nth-child(8) { width: 8%; }
+      th:nth-child(4), td:nth-child(4), th:nth-child(5), td:nth-child(5), th:nth-child(6), td:nth-child(6) { width: 14%; }
+      th:nth-child(7), td:nth-child(7), th:nth-child(9), td:nth-child(9), th:nth-child(10), td:nth-child(10) { width: 9%; }
+      #status { margin-top: 14px; color: #93c5fd; }
+    </style>
+  </head>
+  <body>
+    <div class="card">
+      <h2>Browser Recorder</h2>
+      <p>Open a URL, start recording, and capture the session as a video file.</p>
+      <p style="font-size: 13px; color: #cbd5e1;">You can enter a full URL like https://example.com or a bare domain like example.com.</p>
+      <input id="url" value="https://example.com" />
+      <div>
+        <button class="primary" id="startBtn">Start Recording</button>
+        <button class="secondary" id="stopBtn">Stop Recording</button>
+        <button class="secondary" id="saveStepsBtn">Save Steps JSON</button>
+      </div>
+      <div style="margin-top: 12px; display: flex; gap: 8px; flex-wrap: wrap;">
+        <button class="secondary" id="pauseBtn">Pause</button>
+        <button class="secondary" id="playBtn">Play</button>
+        <button class="secondary" id="cancelBtn">Cancel</button>
+        <button class="secondary" id="assertTextBtn">Assert Text</button>
+        <button class="secondary" id="assertDisplayBtn">Assert Display</button>
+      </div>
+      <div class="preview-mode-row">
+        <label><input type="radio" name="previewMode" value="embedded" /> Embedded preview</label>
+        <label><input type="radio" name="previewMode" value="separate" checked /> Separate window</label>
+      </div>
+      <div id="status">Status: idle</div>
+      <div id="playerWrap" style="margin-top: 16px; display: none;">
+        <video id="recordedVideo" controls style="width: 100%; max-height: 360px; background: black; border-radius: 8px;"></video>
+        <div id="videoPath" style="margin-top: 8px; font-size: 12px; color: #cbd5e1;"></div>
+      </div>
+      <div style="margin-top: 16px;">
+        <h3>Recorder steps</h3>
+        <div class="table-scroller">
+          <table>
+            <thead>
+              <tr style="background: #374151; text-align: left;">
+                <th>#</th>
+                <th>Playwright</th>
+                <th>Action</th>
+                <th>CSS Selector</th>
+                <th>XPath</th>
+                <th>Absolute XPath</th>
+                <th>Recommendation</th>
+                <th>Element Type (predicted)</th>
+                <th>Prediction</th>
+                <th>Value</th>
+                <th>Rank</th>
+              </tr>
+            </thead>
+            <tbody id="stepsBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      const urlInput = document.getElementById('url');
+      const statusEl = document.getElementById('status');
+      const playerWrap = document.getElementById('playerWrap');
+      const recordedVideo = document.getElementById('recordedVideo');
+      const videoPath = document.getElementById('videoPath');
+      const stepsBody = document.getElementById('stepsBody');
+
+      const showRecordedVideo = (value) => {
+        if (!value || !value.outputPath) {
+          return;
+        }
+        playerWrap.style.display = 'block';
+        recordedVideo.src = value.outputUrl || value.outputPath;
+        videoPath.textContent = `Saved video: ${value.outputPath}`;
+        recordedVideo.load();
+      };
+
+      recordedVideo.addEventListener('error', () => {
+        statusEl.textContent = 'The video was saved, but it could not be loaded for replay. Use the saved file path shown below the player.';
+      });
+
+      document.querySelectorAll('input[name="previewMode"]').forEach((radio) => {
+        radio.addEventListener('change', async () => {
+          if (radio.checked) {
+            await window.electronApi.setPreviewMode(radio.value);
+          }
+        });
+      });
+
+      document.getElementById('startBtn').addEventListener('click', async () => {
+        const url = urlInput.value.trim();
+        await window.electronApi.setPreviewUrl(url);
+        const result = await window.electronApi.startRecording(url);
+        playerWrap.style.display = 'none';
+        recordedVideo.removeAttribute('src');
+        recordedVideo.load();
+        statusEl.textContent = result.message || 'Started';
+      });
+
+      document.getElementById('stopBtn').addEventListener('click', async () => {
+        const result = await window.electronApi.stopRecording();
+        showRecordedVideo(result);
+        statusEl.textContent = result.message || 'Stopped';
+      });
+
+      document.getElementById('pauseBtn').addEventListener('click', async () => {
+        await window.electronApi.recorderControl('pause');
+      });
+
+      document.getElementById('playBtn').addEventListener('click', async () => {
+        await window.electronApi.recorderControl('play');
+      });
+
+      document.getElementById('cancelBtn').addEventListener('click', async () => {
+        await window.electronApi.recorderControl('cancel');
+      });
+
+      document.getElementById('assertTextBtn').addEventListener('click', async () => {
+        const selectedText = window.getSelection ? window.getSelection().toString().trim() : '';
+        if (!selectedText) {
+          statusEl.textContent = 'Select text or click an element first.';
+          return;
+        }
+        await window.electronApi.recordAssertion('assertText', selectedText);
+      });
+
+      document.getElementById('assertDisplayBtn').addEventListener('click', async () => {
+        await window.electronApi.recordAssertion('assertDisplay');
+      });
+
+      window.electronApi.onRecordingStatus((value) => {
+        statusEl.textContent = value.message || `Status: ${value.status}`;
+      });
+
+      window.electronApi.onRecordingFinished((value) => {
+        showRecordedVideo(value);
+      });
+
+      document.getElementById('saveStepsBtn').addEventListener('click', async () => {
+        const result = await window.electronApi.saveSteps();
+        if (result.canceled) {
+          statusEl.textContent = 'Saving steps was cancelled.';
+          return;
+        }
+        statusEl.textContent = `Saved ${result.count} steps to ${result.filePath}`;
+      });
+
+      window.electronApi.onRecordingSteps((steps) => {
+        stepsBody.innerHTML = '';
+        if (!steps || steps.length === 0) {
+          stepsBody.innerHTML = '<tr><td colspan="11" style="padding: 8px;">No steps captured yet.</td></tr>';
+        }
+
+        steps.forEach((step) => {
+          const row = document.createElement('tr');
+          const predictedType = step.predictedElementType || step.elementType || '';
+          const predictionLabel = step.predictionSource || step.predictionModel || 'heuristic';
+          row.innerHTML = `
+            <td style="padding: 8px;">${step.id}</td>
+            <td style="padding: 8px;">${step.playwrightStep || ''}</td>
+            <td style="padding: 8px;">${step.action || ''}</td>
+            <td style="padding: 8px;">${step.css || ''}</td>
+            <td style="padding: 8px;">${step.xpath || ''}</td>
+            <td style="padding: 8px;">${step.fullXPath || ''}</td>
+            <td style="padding: 8px;">${step.recommendation || ''}</td>
+            <td style="padding: 8px;">${predictedType}</td>
+            <td style="padding: 8px;">${predictionLabel}</td>
+            <td style="padding: 8px;">${step.value || ''}</td>
+            <td style="padding: 8px;">${step.rank || 0}</td>`;
+          stepsBody.appendChild(row);
+        });
+      });
+
+      (async () => {
+        const status = await window.electronApi.getStatus();
+        statusEl.textContent = `Status: ${status.status}`;
+      })();
+    </script>
+  </body>
+</html>

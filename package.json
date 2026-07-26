@@ -1,0 +1,17 @@
+{
+  "name": "electron-playwright-recorder",
+  "version": "1.0.0",
+  "description": "Electron app that opens a browser and records a session using Playwright",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "echo \"No tests configured\""
+  },
+  "keywords": ["electron", "playwright", "recording"],
+  "author": "OpenAI",
+  "license": "ISC",
+  "dependencies": {
+    "electron": "^35.0.0",
+    "playwright": "^1.50.0"
+  }
+}
